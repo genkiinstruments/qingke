@@ -276,8 +276,29 @@ pub fn interrupt(args: TokenStream, input: TokenStream) -> TokenStream {
         (".trap".to_string(), ".trap.rust".to_string())
     };
 
+    // With the A extension, the trampoline drops any LR reservation before `mret`, as Linux does
+    // on its trap return (arch/riscv/kernel/entry.S): an SC of the value just reloaded back to its
+    // own slot, which leaves memory as it was whether it succeeds or not. The privileged spec
+    // leaves this to trap handlers, since `mret` need not clear a reservation. Without it, a thread
+    // interrupted between LR and SC can still succeed its SC over a store the handler made to the
+    // same word, losing that store.
     let start_interrupt = format!(
         r#"
+#[cfg(target_feature = "a")]
+core::arch::global_asm!(
+    ".section {trampoline_section}, \"ax\"
+    .align 2
+    .global {interrupt}
+    {interrupt}:
+        addi sp, sp, -4
+        sw ra, 0(sp)
+        jal {wrapped_name}
+        lw ra, 0(sp)
+        sc.w zero, ra, (sp)
+        addi sp, sp, 4
+        mret
+");
+#[cfg(not(target_feature = "a"))]
 core::arch::global_asm!(
     ".section {trampoline_section}, \"ax\"
     .align 2

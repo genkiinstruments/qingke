@@ -449,6 +449,23 @@ pub fn DefaultExceptionHandler() -> ! {
 }
 
 // override _start_trap in riscv-rt
+// With the A extension, drop any LR reservation before `mret`: see the `#[interrupt]` trampoline.
+#[cfg(target_feature = "a")]
+global_asm!(
+    r#"
+        .section .trap, "ax"
+        .global _exception_handler
+    _exception_handler:
+        addi sp, sp, -4
+        sw ra, 0(sp)
+        jal _exception_handler_rust
+        lw ra, 0(sp)
+        sc.w zero, ra, (sp)
+        addi sp, sp, 4
+        mret
+    "#
+);
+#[cfg(not(target_feature = "a"))]
 global_asm!(
     r#"
         .section .trap, "ax"
